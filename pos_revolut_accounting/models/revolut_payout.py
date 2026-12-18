@@ -1,5 +1,7 @@
 import logging
 
+import requests
+
 from odoo import _, api, fields, models
 from odoo.exceptions import UserError
 
@@ -176,3 +178,49 @@ class PosRevolutPayout(models.Model):
         if payout.state == "completed" and not payout.booked:
             payout._revolut_payout_book()
         return payout
+
+    @api.model
+    def _revolut_payout_poll(self, payment_method, date_from=None, date_until=None):
+        """Manual fallback: fetch payouts from Revolut and book missing ones.
+
+        Uses the same dedup key (payout_id) as the webhook. Returns the list
+        of payouts touched.
+        """
+        method = payment_method.sudo()
+        credential = self.env["pos.revolut.merchant.credential"].sudo()._for_snapshot(
+            method.company_id.id, method.revolut_environment,
+            method.revolut_secret_reference,
+        )
+        secret = credential._resolve_secret()
+        params = []
+        if date_from:
+            params.append(("from_created_date", fields.Datetime.to_datetime(date_from)
+                           .strftime("%Y-%m-%dT%H:%M:%SZ")))
+        if date_until:
+            params.append(("to_created_date", fields.Datetime.to_datetime(date_until)
+                           .strftime("%Y-%m-%dT%H:%M:%SZ")))
+        hosts = {
+            "sandbox": "https://sandbox-merchant.revolut.com",
+            "production": "https://merchant.revolut.com",
+        }
+        url = hosts.get(method.revolut_environment, hosts["sandbox"]) + "/api/payouts"
+        response = requests.get(
+            url,
+            params=params,
+            headers={
+                "Authorization": f"Bearer {secret}",
+                "Revolut-Api-Version": "2026-08-17",
+                "Content-Type": "application/json",
+            },
+            timeout=30,
+        )
+        response.raise_for_status()
+        payload = response.json()
+        items = payload if isinstance(payload, list) else payload.get("payouts", [])
+        touched = []
+        for item in items:
+            if not isinstance(item, dict) or not item.get("id"):
+                continue
+            payout = self._revolut_payout_from_api(item, method)
+            touched.append(payout)
+        return touched

@@ -1,3 +1,4 @@
+from unittest.mock import patch
 from uuid import uuid4
 
 from odoo import Command
@@ -307,4 +308,48 @@ class TestRevolutAccounting(TestPointOfSaleCommon):
         moves = self.env["account.move"].search([
             ("ref", "ilike", payload["id"]),
         ])
+        self.assertEqual(len(moves), 1)
+
+    # ---- 5. Poll ----
+
+    def _poll_payload(self, **overrides):
+        payload = {
+            "id": str(uuid4()),
+            "state": "completed",
+            "destination_type": "external_bank_account",
+            "amount": 984,
+            "currency": self.company.currency_id.name,
+            "created_at": "2026-12-17T10:00:00Z",
+        }
+        payload.update(overrides)
+        return payload
+
+    # 5.1
+    def test_poll_books_missing_payout(self):
+        method = self._payout_method()
+        payload = self._poll_payload()
+        with patch(
+            "odoo.addons.pos_revolut_accounting.models.revolut_payout.requests.get"
+        ) as get_mock:
+            get_mock.return_value.json.return_value = [payload]
+            get_mock.return_value.raise_for_status.return_value = None
+            touched = self.env["pos.revolut.payout"]._revolut_payout_poll(method)
+        self.assertEqual(len(touched), 1)
+        payout = touched[0]
+        self.assertEqual(payout.payout_id, payload["id"])
+        self.assertTrue(payout.booked)
+
+    # 5.2
+    def test_poll_after_webhook_no_double_booking(self):
+        method = self._payout_method()
+        payload = self._poll_payload()
+        self.env["pos.revolut.payout"]._revolut_payout_from_api(payload, method)
+        with patch(
+            "odoo.addons.pos_revolut_accounting.models.revolut_payout.requests.get"
+        ) as get_mock:
+            get_mock.return_value.json.return_value = [payload]
+            get_mock.return_value.raise_for_status.return_value = None
+            touched = self.env["pos.revolut.payout"]._revolut_payout_poll(method)
+        self.assertEqual(len(touched), 1)
+        moves = self.env["account.move"].search([("ref", "ilike", payload["id"])])
         self.assertEqual(len(moves), 1)
