@@ -138,10 +138,15 @@ class TestRevolutAccountingWebhook(HttpCase):
     # ---- Flag 2: resolve payment method by currency ----
 
     def test_resolve_payment_method_by_currency(self):
-        from odoo.addons.pos_revolut_accounting.controllers.main import (
-            RevolutAccountingWebhook,
-        )
-        controller = RevolutAccountingWebhook()
+        # A completed webhook for a payout in the company currency resolves
+        # the single matching Revolut payment method and books the payout.
         payload = self._payload()
-        method = controller._resolve_payment_method(payload)
-        self.assertEqual(method, self.method)
+        with patch.dict(os.environ, {"ODOO_REVOLUT_WEBHOOK_SECRET": "test-secret"}):
+            response = self._send("PAYOUT_COMPLETED", payload)
+        self.assertEqual(response.status_code, 200)
+        payout = self.env["pos.revolut.payout"].search([
+            ("payout_id", "=", payload["id"]),
+        ], limit=1)
+        self.assertTrue(payout)
+        self.assertEqual(payout.payment_method_id, self.method)
+        self.assertTrue(payout.booked)
