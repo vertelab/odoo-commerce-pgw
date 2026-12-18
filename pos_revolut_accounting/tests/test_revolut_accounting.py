@@ -1,3 +1,4 @@
+import os
 from unittest.mock import patch
 from uuid import uuid4
 
@@ -328,7 +329,7 @@ class TestRevolutAccounting(TestPointOfSaleCommon):
     def test_poll_books_missing_payout(self):
         method = self._payout_method()
         payload = self._poll_payload()
-        with patch(
+        with patch.dict(os.environ, {"ODOO_REVOLUT_SECRET_ACCOUNTING_TEST": "test-key"}), patch(
             "odoo.addons.pos_revolut_accounting.models.revolut_payout.requests.get"
         ) as get_mock:
             get_mock.return_value.json.return_value = [payload]
@@ -344,7 +345,7 @@ class TestRevolutAccounting(TestPointOfSaleCommon):
         method = self._payout_method()
         payload = self._poll_payload()
         self.env["pos.revolut.payout"]._revolut_payout_from_api(payload, method)
-        with patch(
+        with patch.dict(os.environ, {"ODOO_REVOLUT_SECRET_ACCOUNTING_TEST": "test-key"}), patch(
             "odoo.addons.pos_revolut_accounting.models.revolut_payout.requests.get"
         ) as get_mock:
             get_mock.return_value.json.return_value = [payload]
