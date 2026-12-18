@@ -37,6 +37,16 @@ class PosPaymentMethod(models.Model):
         groups="point_of_sale.group_pos_manager",
         help="Bank journal debited when Revolut pays out to an external bank account.",
     )
+    revolut_webhook_signing_secret = fields.Char(
+        string="Revolut Webhook Signing Secret",
+        copy=False,
+        groups="base.group_system",
+        help="Per-webhook signing secret from Revolut Merchant API "
+             "(GET /api/webhooks/{id} -> signing_secret). Used to verify the "
+             "Revolut-Signature header for payouts on this payment method. "
+             "When empty, the global ODOO_REVOLUT_WEBHOOK_SECRET / odoo.conf "
+             "revolut_webhook_secret is used.",
+    )
 
     @api.constrains("revolut_fee_account_id", "revolut_fx_fee_account_id",
                     "revolut_clearing_account_id", "company_id")

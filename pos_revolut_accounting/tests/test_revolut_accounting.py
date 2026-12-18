@@ -354,3 +354,25 @@ class TestRevolutAccounting(TestPointOfSaleCommon):
         self.assertEqual(len(touched), 1)
         moves = self.env["account.move"].search([("ref", "ilike", payload["id"])])
         self.assertEqual(len(moves), 1)
+
+    # ---- Flag 1: multiple verified operations in one session ----
+
+    def test_two_operations_in_session_both_booked(self):
+        first = self._operation(
+            fees=[{"type": "acquiring", "amount": 250, "currency": "SEK"}],
+            settled=984,
+        )
+        second = self._operation(
+            fees=[{"type": "acquiring", "amount": 100, "currency": "SEK"}],
+            settled=1134,
+        )
+        payment = self._payment(first)
+        payment._generate_journal_entry()
+        move = payment.move_id
+        fee_lines = move.line_ids.filtered(
+            lambda line: line.account_id == self.fee_account
+        )
+        self.assertEqual(len(fee_lines), 2)
+        self.assertAlmostEqual(sum(fee_lines.mapped("debit")), 3.50)
+        self.assertEqual(first.revolut_accounting_state, "booked")
+        self.assertEqual(second.revolut_accounting_state, "booked")

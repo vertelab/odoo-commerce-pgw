@@ -13,6 +13,7 @@
                     <field name="revolut_fx_fee_account_id"/>
                     <field name="revolut_clearing_account_id"/>
                     <field name="revolut_payout_journal_id"/>
+                    <field name="revolut_webhook_signing_secret" password="True"/>
                 </group>
             </xpath>
         </field>

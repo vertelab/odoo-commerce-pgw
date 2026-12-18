@@ -111,3 +111,37 @@ class TestRevolutAccountingWebhook(HttpCase):
         self.assertEqual(len(payouts), 1)
         moves = self.env["account.move"].search([("ref", "ilike", payload["id"])])
         self.assertEqual(len(moves), 1)
+
+    # ---- Flag 3: per-webhook signing secret ----
+
+    def test_per_webhook_secret_accepted(self):
+        self.method.write({"revolut_webhook_signing_secret": "per-webhook-secret"})
+        payload = self._payload()
+        with patch.dict(os.environ, {"ODOO_REVOLUT_WEBHOOK_SECRET": "global-secret"}):
+            response = self._send("PAYOUT_COMPLETED", payload, secret="per-webhook-secret")
+        self.assertEqual(response.status_code, 200)
+        payout = self.env["pos.revolut.payout"].search([
+            ("payout_id", "=", payload["id"]),
+        ], limit=1)
+        self.assertTrue(payout and payout.booked)
+
+    def test_per_webhook_secret_rejects_global(self):
+        self.method.write({"revolut_webhook_signing_secret": "per-webhook-secret"})
+        payload = self._payload()
+        with patch.dict(os.environ, {"ODOO_REVOLUT_WEBHOOK_SECRET": "global-secret"}):
+            response = self._send("PAYOUT_COMPLETED", payload, secret="global-secret")
+        self.assertEqual(response.status_code, 401)
+        self.assertFalse(self.env["pos.revolut.payout"].search([
+            ("payout_id", "=", payload["id"]),
+        ]))
+
+    # ---- Flag 2: resolve payment method by currency ----
+
+    def test_resolve_payment_method_by_currency(self):
+        from odoo.addons.pos_revolut_accounting.controllers.main import (
+            RevolutAccountingWebhook,
+        )
+        controller = RevolutAccountingWebhook()
+        payload = self._payload()
+        method = controller._resolve_payment_method(payload)
+        self.assertEqual(method, self.method)

@@ -8,34 +8,26 @@ _logger = logging.getLogger(__name__)
 class AccountPayment(models.Model):
     _inherit = "account.payment"
 
-    def _revolut_accounting_operation(self):
-        """Return the verified Revolut payment operation for this payment.
+    def _revolut_accounting_operations(self):
+        """Return all verified, not-yet-booked Revolut operations for this payment.
 
         The POS session payment is a combined account.payment for the whole
-        session and payment method. The fee lines are attached only when the
-        session contains exactly one verified Revolut operation for this
-        method; otherwise the fee is booked on the operation's own payment.
+        session and payment method. Every verified operation in the session
+        gets its own fee line on the same combined entry.
         """
         self.ensure_one()
         method = self.pos_payment_method_id
         if not method or method.use_payment_terminal != "revolut" or not self.pos_session_id:
             return self.env["pos.revolut.payment.operation"].browse()
-        operations = self.env["pos.revolut.payment.operation"].sudo().search([
+        return self.env["pos.revolut.payment.operation"].sudo().search([
             ("payment_method_id", "=", method.id),
             ("pos_session_id", "=", self.pos_session_id.id),
             ("state", "=", "verified"),
             ("revolut_accounting_state", "=", "pending"),
         ])
-        if len(operations) != 1:
-            return self.env["pos.revolut.payment.operation"].browse()
-        return operations
 
-    def _revolut_fee_lines(self):
-        """Return the fee/clearing move line commands for this payment."""
-        self.ensure_one()
-        operation = self._revolut_accounting_operation()
-        if not operation or operation.revolut_accounting_state == "booked":
-            return []
+    def _revolut_fee_lines_for_operation(self, operation):
+        """Return the fee/clearing move line commands for one operation."""
         fees = operation.revolut_fees or []
         if not fees:
             operation.write({
@@ -70,19 +62,29 @@ class AccountPayment(models.Model):
                 account = method.revolut_fee_account_id
             amount_currency = amount / 100.0
             lines.append(Command.create({
-                "name": "Revolut fee (%s)" % (fee_type or "fee"),
+                "name": "Revolut fee %s (%s)" % (operation.revolut_payment_id or operation.id,
+                                                fee_type or "fee"),
                 "account_id": account.id,
                 "debit": amount_currency,
                 "credit": 0.0,
                 "tax_ids": [Command.clear()],
             }))
             lines.append(Command.create({
-                "name": "Revolut fee clearing (%s)" % (fee_type or "fee"),
+                "name": "Revolut fee clearing %s (%s)" % (operation.revolut_payment_id or operation.id,
+                                                         fee_type or "fee"),
                 "account_id": clearing.id,
                 "debit": 0.0,
                 "credit": amount_currency,
                 "tax_ids": [Command.clear()],
             }))
+        return lines
+
+    def _revolut_fee_lines(self):
+        """Return fee/clearing line commands for all pending operations."""
+        self.ensure_one()
+        lines = []
+        for operation in self._revolut_accounting_operations():
+            lines.extend(self._revolut_fee_lines_for_operation(operation))
         return lines
 
     def _generate_move_vals(self, write_off_line_vals=None, force_balance=None, line_ids=None):
@@ -103,11 +105,10 @@ class AccountPayment(models.Model):
             line_ids=line_ids,
         )
         for payment in self:
-            operation = payment._revolut_accounting_operation()
-            if (operation and operation.revolut_accounting_state == "pending"
-                    and payment.move_id):
-                operation.write({
-                    "revolut_accounting_state": "booked",
-                    "revolut_accounting_move_id": payment.move_id.id,
-                })
+            for operation in payment._revolut_accounting_operations():
+                if operation.revolut_accounting_state == "pending" and payment.move_id:
+                    operation.write({
+                        "revolut_accounting_state": "booked",
+                        "revolut_accounting_move_id": payment.move_id.id,
+                    })
         return result
