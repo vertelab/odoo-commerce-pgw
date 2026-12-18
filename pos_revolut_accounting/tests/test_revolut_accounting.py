@@ -228,6 +228,7 @@ class TestRevolutAccounting(TestPointOfSaleCommon):
             "revolut_fee_account_id": self.fee_account.id,
             "revolut_fx_fee_account_id": self.fx_account.id,
             "revolut_clearing_account_id": self.clearing_account.id,
+            "revolut_payout_journal_id": self.revolut_method.journal_id.id,
         }
         values.update(overrides)
         return self.revolut_method.copy(values)
