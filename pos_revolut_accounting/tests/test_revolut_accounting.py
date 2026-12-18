@@ -225,6 +225,9 @@ class TestRevolutAccounting(TestPointOfSaleCommon):
             "revolut_terminal_id": self.TERMINAL_ID,
             "revolut_fulfilment_type": "eat_in",
             "revolut_secret_reference": "ODOO_REVOLUT_SECRET_ACCOUNTING_TEST",
+            "revolut_fee_account_id": self.fee_account.id,
+            "revolut_fx_fee_account_id": self.fx_account.id,
+            "revolut_clearing_account_id": self.clearing_account.id,
         }
         values.update(overrides)
         return self.revolut_method.copy(values)
