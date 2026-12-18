@@ -13,12 +13,17 @@ WEBHOOK_EVENTS = ("PAYOUT_INITIATED", "PAYOUT_COMPLETED", "PAYOUT_FAILED")
 
 
 def _signing_secret():
-    """Read the Revolut webhook signing secret from the environment.
+    """Read the Revolut webhook signing secret.
 
-    The secret is never stored in the database or odoo.conf; it lives in a
-    root-owned 0600 environment file (ODOO_REVOLUT_WEBHOOK_SECRET).
+    Primary: the Odoo process environment (ODOO_REVOLUT_WEBHOOK_SECRET,
+    injected from a 0600 environment file). Fallback: the ``[options]`` key
+    ``revolut_webhook_secret`` in odoo.conf (read via odoo.tools.config).
     """
-    return os.environ.get("ODOO_REVOLUT_WEBHOOK_SECRET") or ""
+    secret = os.environ.get("ODOO_REVOLUT_WEBHOOK_SECRET")
+    if secret:
+        return secret
+    from odoo.tools import config
+    return config.get("revolut_webhook_secret") or ""
 
 
 def _verify_signature(raw_body, signature_header, timestamp_header, secret):
