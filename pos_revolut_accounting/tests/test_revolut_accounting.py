@@ -202,3 +202,105 @@ class TestRevolutAccounting(TestPointOfSaleCommon):
         )
         self.assertFalse(fee_line.tax_ids)
         self.assertFalse(fee_line.tax_line_id)
+
+    # ---- 3. Payout ----
+
+    def _payout_payload(self, **overrides):
+        payload = {
+            "id": str(uuid4()),
+            "state": "completed",
+            "destination_type": "external_bank_account",
+            "amount": 984,
+            "currency": "SEK",
+            "created_at": "2026-12-17T10:00:00Z",
+        }
+        payload.update(overrides)
+        return payload
+
+    def _payout_method(self, **overrides):
+        values = {
+            "name": "Revolut payout method",
+            "revolut_environment": "sandbox",
+            "revolut_location_id": self.LOCATION_ID,
+            "revolut_terminal_id": self.TERMINAL_ID,
+            "revolut_fulfilment_type": "eat_in",
+            "revolut_secret_reference": "ODOO_REVOLUT_SECRET_ACCOUNTING_TEST",
+        }
+        values.update(overrides)
+        return self.revolut_method.copy(values)
+
+    # 3.1
+    def test_payout_model_unique_payout_id(self):
+        method = self._payout_method()
+        payload = self._payout_payload()
+        payout = self.env["pos.revolut.payout"]._revolut_payout_from_api(payload, method)
+        self.assertEqual(payout.payout_id, payload["id"])
+        self.assertTrue(payout.booked)
+        with self.assertRaises(Exception):
+            self.env["pos.revolut.payout"].sudo().create({
+                "payout_id": payload["id"],
+                "payment_method_id": method.id,
+                "company_id": method.company_id.id,
+                "state": "completed",
+                "destination_type": "external_bank_account",
+                "currency_id": self.company.currency_id.id,
+                "amount": 1.0,
+            })
+
+    # 3.2 external
+    def test_external_payout_books_bank_journal(self):
+        method = self._payout_method()
+        bank_journal = self.revolut_method.journal_id
+        payout = self.env["pos.revolut.payout"]._revolut_payout_from_api(
+            self._payout_payload(), method,
+        )
+        move = payout.account_move_id
+        self.assertTrue(move)
+        self.assertEqual(move.journal_id, bank_journal)
+        bank_line = move.line_ids.filtered(
+            lambda line: line.account_id == bank_journal.default_account_id
+        )
+        clearing_line = move.line_ids.filtered(
+            lambda line: line.account_id == self.clearing_account
+        )
+        self.assertAlmostEqual(bank_line.debit, 9.84)
+        self.assertAlmostEqual(clearing_line.credit, 9.84)
+
+    # 3.2 internal
+    def test_internal_payout_books_clearing(self):
+        method = self._payout_method()
+        payout = self.env["pos.revolut.payout"]._revolut_payout_from_api(
+            self._payout_payload(destination_type="business_account"), method,
+        )
+        move = payout.account_move_id
+        self.assertTrue(move)
+        clearing_lines = move.line_ids.filtered(
+            lambda line: line.account_id == self.clearing_account
+        )
+        self.assertEqual(len(clearing_lines), 2)
+        self.assertAlmostEqual(sum(clearing_lines.mapped("debit")), 9.84)
+        self.assertAlmostEqual(sum(clearing_lines.mapped("credit")), 9.84)
+
+    # 3.3
+    def test_failed_payout_books_nothing(self):
+        method = self._payout_method()
+        payout = self.env["pos.revolut.payout"]._revolut_payout_from_api(
+            self._payout_payload(state="failed"), method,
+        )
+        self.assertFalse(payout.booked)
+        self.assertFalse(payout.account_move_id)
+        self.assertFalse(self.env["account.move"].search([
+            ("ref", "ilike", payout.payout_id),
+        ]))
+
+    # 3.4
+    def test_payout_dedup_same_payout_id(self):
+        method = self._payout_method()
+        payload = self._payout_payload()
+        first = self.env["pos.revolut.payout"]._revolut_payout_from_api(payload, method)
+        second = self.env["pos.revolut.payout"]._revolut_payout_from_api(payload, method)
+        self.assertEqual(first, second)
+        moves = self.env["account.move"].search([
+            ("ref", "ilike", payload["id"]),
+        ])
+        self.assertEqual(len(moves), 1)
