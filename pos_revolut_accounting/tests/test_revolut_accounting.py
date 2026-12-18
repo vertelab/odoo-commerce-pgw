@@ -109,7 +109,11 @@ class TestRevolutAccounting(TestPointOfSaleCommon):
         operation = self._operation(fees=[{"type": "acquiring", "amount": 250}])
         method = self.revolut_method.copy({
             "name": "Revolut no accounts",
+            "revolut_environment": "sandbox",
+            "revolut_location_id": self.LOCATION_ID,
+            "revolut_terminal_id": self.TERMINAL_ID,
             "revolut_fulfilment_type": "eat_in",
+            "revolut_secret_reference": "ODOO_REVOLUT_SECRET_ACCOUNTING_TEST2",
             "revolut_fee_account_id": False,
             "revolut_clearing_account_id": False,
         })
