@@ -211,7 +211,7 @@ class TestRevolutAccounting(TestPointOfSaleCommon):
             "state": "completed",
             "destination_type": "external_bank_account",
             "amount": 984,
-            "currency": "SEK",
+            "currency": self.company.currency_id.name,
             "created_at": "2026-12-17T10:00:00Z",
         }
         payload.update(overrides)
