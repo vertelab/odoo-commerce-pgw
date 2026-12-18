@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <record id="pos_payment_method_view_form_inherit_revolut_accounting" model="ir.ui.view">
+        <field name="name">pos.payment.method.form.inherit.revolut.accounting</field>
+        <field name="model">pos.payment.method</field>
+        <field name="inherit_id" ref="point_of_sale.pos_payment_method_view_form"/>
+        <field name="arch" type="xml">
+            <xpath expr="//group[@name='Payment methods']" position="after">
+                <group string="Revolut Accounting"
+                       invisible="use_payment_terminal != 'revolut'"
+                       groups="point_of_sale.group_pos_manager">
+                    <field name="revolut_fee_account_id"/>
+                    <field name="revolut_fx_fee_account_id"/>
+                    <field name="revolut_clearing_account_id"/>
+                    <field name="revolut_payout_journal_id"/>
+                </group>
+            </xpath>
+        </field>
+    </record>
+</odoo>
